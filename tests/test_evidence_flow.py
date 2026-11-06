@@ -2,13 +2,14 @@
 
 from datetime import datetime, timezone
 from io import BytesIO
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import psycopg
 from PIL import Image
 
 from app.biometrics import BiometricDecision
 from app.schemas import DuressSignal, Identity
+from app.store import token_hash
 from test_admin_api import (
     CORPORATE_TOKEN, MOBILE_TOKEN, admin_headers, api,
 )
@@ -115,3 +116,75 @@ def test_evidence_is_idempotent_private_and_completes_result(api, monkeypatch):
             "SELECT count(*) FROM verification_photos WHERE verification_id = %s",
             (UUID(verification_id),),
         ).fetchone()[0] == 0
+
+
+def test_evidence_uses_scanning_employees_reference_for_another_profile(api, monkeypatch):
+    client, database_url, _, _, _ = api
+    subject_id = uuid4()
+    subject_token = "employee-2-mobile-token"
+    with psycopg.connect(database_url) as conn:
+        admin_id = conn.execute(
+            "SELECT id FROM admin_accounts WHERE client_id = 'alpha' AND role = 'security_admin'"
+        ).fetchone()[0]
+        conn.execute(
+            "INSERT INTO user_profiles (id, client_id, external_user_id, display_name) VALUES (%s, 'alpha', 'employee-2', 'Другий працівник')",
+            (subject_id,),
+        )
+        conn.execute(
+            "INSERT INTO devices (id, user_id, label, token_hash) VALUES (%s, %s, 'Другий телефон', %s)",
+            (uuid4(), subject_id, token_hash(subject_token)),
+        )
+        conn.execute(
+            "INSERT INTO face_references (user_id, photo, content_type, consent_record_ref, updated_by) VALUES (%s, %s, 'image/png', 'test-consent', %s)",
+            (subject_id, b"subject-reference", admin_id),
+        )
+        conn.execute(
+            "INSERT INTO duress_actions (user_id, action, updated_by) VALUES (%s, 'smile', %s)",
+            (subject_id, admin_id),
+        )
+
+    class SubjectAnalyzer:
+        def analyze(self, reference, face_photo, action_photo, action):
+            assert reference == b"subject-reference"
+            assert action == "smile"
+            return BiometricDecision(Identity.MATCH, DuressSignal.NOT_DETECTED)
+
+    monkeypatch.setattr("app.evidence_store.FaceAnalyzer", SubjectAnalyzer)
+    created = client.post(
+        "/v1/corporate/verifications",
+        json={"session_ref": "view-employee-1", "resource_label": "Профіль: employee-1"},
+        headers={"Authorization": f"Bearer {CORPORATE_TOKEN}"},
+    )
+    assert created.status_code == 201, created.text
+    mobile_headers = {"Authorization": f"Bearer {subject_token}"}
+    claimed = client.post(
+        "/v1/mobile/challenges/claim",
+        json={"qr_payload": created.json()["qr_payload"]},
+        headers=mobile_headers,
+    )
+    assert claimed.status_code == 200, claimed.text
+    attempt_id = claimed.json()["attempt_id"]
+    now = datetime.now(timezone.utc).isoformat()
+    reported = client.post(
+        f"/v1/mobile/attempts/{attempt_id}/liveness",
+        json={"status": "passed", "method_id": "demo", "completed_at": now},
+        headers={**mobile_headers, "Idempotency-Key": "subject-liveness-key"},
+    )
+    assert reported.status_code == 200, reported.text
+    accepted = client.post(
+        f"/v1/mobile/attempts/{attempt_id}/evidence",
+        data={"face_captured_at": now, "action_captured_at": now},
+        files={
+            "face_photo": ("face.png", _photo(), "image/png"),
+            "action_photo": ("action.png", _photo(), "image/png"),
+        },
+        headers={**mobile_headers, "Idempotency-Key": "subject-evidence-key"},
+    )
+    assert accepted.status_code == 202, accepted.text
+    result = client.get(
+        f"/v1/corporate/verifications/{created.json()['verification_id']}/result",
+        headers={"Authorization": f"Bearer {CORPORATE_TOKEN}", "X-Session-Ref": "view-employee-1"},
+    )
+    assert result.status_code == 200, result.text
+    assert result.json()["subject_user_id"] == "employee-2"
+    assert result.json()["identity"] == "match"

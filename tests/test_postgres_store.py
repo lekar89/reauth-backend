@@ -18,6 +18,7 @@ from app.store import PostgresStore, token_hash
 
 CORPORATE_TOKEN = "test-corporate-token-only"
 MOBILE_TOKEN = "test-mobile-token-only"
+OTHER_MOBILE_TOKEN = "test-other-mobile-token-only"
 
 
 @pytest.fixture
@@ -48,6 +49,15 @@ def postgres_store():
         conn.execute(
             "INSERT INTO devices (id, user_id, label, token_hash) VALUES (%s, %s, %s, %s)",
             (device_id, user_id, "Тестовий телефон", token_hash(MOBILE_TOKEN)),
+        )
+        other_user_id = uuid4()
+        conn.execute(
+            "INSERT INTO user_profiles (id, client_id, external_user_id, display_name) VALUES (%s, %s, %s, %s)",
+            (other_user_id, "demo-portal", "employee-2", "Інший працівник"),
+        )
+        conn.execute(
+            "INSERT INTO devices (id, user_id, label, token_hash) VALUES (%s, %s, %s, %s)",
+            (uuid4(), other_user_id, "Інший телефон", token_hash(OTHER_MOBILE_TOKEN)),
         )
 
     return PostgresStore(url)
@@ -100,6 +110,49 @@ def test_create_claim_pending_and_replay(postgres_store):
     with pytest.raises(ApiError) as wrong_session:
         store.get_result(client, UUID(created.verification_id), "another-session")
     assert wrong_session.value.status == 404
+
+
+def test_unrestricted_qr_binds_to_scanning_employee_not_selected_resource(postgres_store):
+    store = postgres_store
+    client = store.authenticate_corporate(CORPORATE_TOKEN)
+    other_device = store.authenticate_mobile(OTHER_MOBILE_TOKEN)
+    created = store.create_verification(
+        client,
+        CreateVerification(session_ref="profile-employee-1", resource_label="Профіль: employee-1"),
+    )
+    with psycopg.connect(store.database_url) as conn:
+        row = conn.execute(
+            "SELECT user_id, expected_user_id FROM verification_requests WHERE id = %s",
+            (UUID(created.verification_id),),
+        ).fetchone()
+    assert row == (None, None)
+
+    attempt = claim(store, other_device, created.qr_payload)
+    with psycopg.connect(store.database_url) as conn:
+        subject_id = conn.execute(
+            "SELECT user_id FROM verification_requests WHERE id = %s",
+            (UUID(created.verification_id),),
+        ).fetchone()[0]
+    assert subject_id == other_device.user_id
+    report = LocalLivenessReport(
+        status=Liveness.FAILED,
+        method_id="test-local-method",
+        completed_at=datetime.now(timezone.utc),
+    )
+    store.submit_liveness(other_device, UUID(attempt.attempt_id), report, "other-subject-key-001")
+    result = store.get_result(client, UUID(created.verification_id), "profile-employee-1")
+    assert result.subject_user_id == "employee-2"
+    assert result.expected_user_id is None
+
+
+def test_legacy_expected_user_qr_still_rejects_other_employee(postgres_store):
+    store = postgres_store
+    client = store.authenticate_corporate(CORPORATE_TOKEN)
+    other_device = store.authenticate_mobile(OTHER_MOBILE_TOKEN)
+    created = create(store, client)
+    with pytest.raises(ApiError) as mismatch:
+        claim(store, other_device, created.qr_payload)
+    assert mismatch.value.status == 404
 
 
 def test_failed_local_liveness_finalizes_without_claiming_identity(postgres_store):

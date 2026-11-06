@@ -397,7 +397,7 @@ class AdminStore(PostgresStore):
         return VerificationPage(
             items=[
                 dict(
-                    verification_id=str(row["id"]), user_id=str(row["user_id"]),
+                    verification_id=str(row["id"]), user_id=str(row["user_id"]) if row["user_id"] else None,
                     state=row["state"], created_at=row["created_at"],
                     completed_at=row["completed_at"],
                 ) for row in rows[:limit]
@@ -418,7 +418,7 @@ class AdminStore(PostgresStore):
             if admin.role == "security_admin":
                 _event(conn, admin, "verification_detail_read", "verification", str(verification_id))
         return AdminVerificationDetail(
-            verification_id=str(row["id"]), user_id=str(row["user_id"]),
+            verification_id=str(row["id"]), user_id=str(row["user_id"]) if row["user_id"] else None,
             state=row["state"], created_at=row["created_at"],
             completed_at=row["completed_at"],
             identity=result.get("identity"), liveness=result.get("liveness"),

@@ -74,7 +74,12 @@ class PostgresStore:
         with self._connect() as conn:
             schema_ready = conn.execute(
                 """SELECT to_regclass('public.verification_requests') IS NOT NULL
-                          AND to_regclass('public.verification_photos') IS NOT NULL AS ready"""
+                          AND to_regclass('public.verification_photos') IS NOT NULL
+                          AND EXISTS (
+                              SELECT 1 FROM information_schema.columns
+                              WHERE table_schema = 'public' AND table_name = 'verification_requests'
+                                AND column_name = 'user_id' AND is_nullable = 'YES'
+                          ) AS ready"""
             ).fetchone()["ready"]
         if not schema_ready:
             raise ApiError(503, "schema_not_ready", "Service unavailable", "Database schema is not ready.")
@@ -123,15 +128,17 @@ class PostgresStore:
             ).fetchone()
             if current_client is None:
                 raise ApiError(401, "invalid_credentials", "Unauthorized", "Invalid corporate credential.")
-            user = conn.execute(
-                """
-                SELECT id FROM user_profiles
-                WHERE client_id = %s AND external_user_id = %s AND active = TRUE
-                """,
-                (client.id, data.expected_user_id),
-            ).fetchone()
-            if user is None:
-                raise ApiError(404, "user_not_found", "Not found", "User is unavailable.")
+            user = None
+            if data.expected_user_id is not None:
+                user = conn.execute(
+                    """
+                    SELECT id FROM user_profiles
+                    WHERE client_id = %s AND external_user_id = %s AND active = TRUE
+                    """,
+                    (client.id, data.expected_user_id),
+                ).fetchone()
+                if user is None:
+                    raise ApiError(404, "user_not_found", "Not found", "User is unavailable.")
 
             conn.execute(
                 """
@@ -150,7 +157,7 @@ class PostgresStore:
                 ) VALUES (%s, %s, %s, %s, %s, %s, %s, 'created', %s, %s, %s)
                 """,
                 (
-                    verification_id, client.id, user["id"], data.expected_user_id,
+                    verification_id, client.id, user["id"] if user else None, data.expected_user_id,
                     data.session_ref, data.resource_label, token_hash(qr_secret),
                     qr_expires_at, attempt_expires_at, now,
                 ),
@@ -183,7 +190,10 @@ class PostgresStore:
                 """,
                 (token_hash(secret),),
             ).fetchone()
-            if row is None or row["user_id"] != device.user_id or row["client_id"] != device.client_id:
+            if row is None or row["client_id"] != device.client_id or (
+                row["expected_user_id"] is not None
+                and row["expected_user_id"] != device.external_user_id
+            ):
                 raise ApiError(404, "request_not_found", "Not found", "Verification request is unavailable.")
 
             if now >= row["qr_expires_at"] or now >= row["attempt_expires_at"]:
@@ -200,10 +210,10 @@ class PostgresStore:
                 conn.execute(
                     """
                     UPDATE verification_requests
-                    SET state = 'claimed', attempt_id = %s, claimed_device_id = %s
+                    SET state = 'claimed', user_id = %s, attempt_id = %s, claimed_device_id = %s
                     WHERE id = %s
                     """,
-                    (attempt_id, device.id, row["id"]),
+                    (device.user_id, attempt_id, device.id, row["id"]),
                 )
                 receipt = ClaimedChallenge(
                     attempt_id=str(attempt_id),
@@ -265,6 +275,7 @@ class PostgresStore:
                     verification_id=str(row["id"]),
                     client_id=row["client_id"],
                     expected_user_id=row["expected_user_id"],
+                    subject_user_id=device.external_user_id,
                     session_ref=row["session_ref"],
                     state=State.COMPLETED,
                     identity=Identity.INCONCLUSIVE,

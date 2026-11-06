@@ -131,6 +131,7 @@ class EvidenceStore(PostgresStore):
                 verification_id=str(row["id"]),
                 client_id=row["client_id"],
                 expected_user_id=row["expected_user_id"],
+                subject_user_id=device.external_user_id,
                 session_ref=row["session_ref"],
                 state=State.COMPLETED,
                 identity=identity,

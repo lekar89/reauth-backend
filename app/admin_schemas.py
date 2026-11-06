@@ -84,7 +84,7 @@ class DuressActionInput(StrictModel):
 
 class VerificationSummary(StrictModel):
     verification_id: str
-    user_id: str
+    user_id: str | None
     state: State
     created_at: datetime
     completed_at: datetime | None = None

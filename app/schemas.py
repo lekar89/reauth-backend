@@ -37,7 +37,9 @@ class DuressSignal(str, Enum):
 
 
 class CreateVerification(StrictModel):
-    expected_user_id: str = Field(min_length=1, max_length=128)
+    # Legacy callers may restrict a QR to one user. New requests identify the
+    # person from the enrolled device when the QR is claimed.
+    expected_user_id: str | None = Field(default=None, min_length=1, max_length=128)
     session_ref: str = Field(min_length=1, max_length=128)
     resource_label: str = Field(min_length=1, max_length=80)
 
@@ -94,7 +96,8 @@ class PendingVerification(StrictModel):
 class VerificationResult(StrictModel):
     verification_id: str
     client_id: str
-    expected_user_id: str
+    expected_user_id: str | None = None
+    subject_user_id: str
     session_ref: str
     state: State
     identity: Identity
