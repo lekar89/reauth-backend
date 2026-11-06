@@ -21,6 +21,7 @@ from app.schemas import DuressSignal, Identity
 FACE_THRESHOLD = 0.42
 ACTION_HIGH = 0.65
 ACTION_LOW = 0.35
+MAX_FACE_IMAGE_EDGE = 640
 
 
 @dataclass(frozen=True)
@@ -65,6 +66,14 @@ class FaceAnalyzer:
         rgb = _rgb(data)
         bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
         height, width = bgr.shape[:2]
+        if max(height, width) > MAX_FACE_IMAGE_EDGE:
+            scale = MAX_FACE_IMAGE_EDGE / max(height, width)
+            bgr = cv2.resize(
+                bgr,
+                (round(width * scale), round(height * scale)),
+                interpolation=cv2.INTER_AREA,
+            )
+            height, width = bgr.shape[:2]
         self.detector.setInputSize((width, height))
         _, faces = self.detector.detect(bgr)
         if faces is None or len(faces) != 1:
