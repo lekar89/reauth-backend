@@ -232,11 +232,10 @@ def test_sensitive_settings_require_role_and_never_echo_action(api, monkeypatch)
     Image.new("RGB", (300, 300), "white").save(image, format="PNG")
     photo_url = f"/v1/admin/users/{user_id}/face-reference"
     form = {"photo": ("face.png", image.getvalue(), "image/png")}
-    fields = {"consent_record_ref": "demo-consent-1"}
-    assert client.put(photo_url, files=form, data=fields, headers=operator).status_code == 403
+    assert client.put(photo_url, files=form, headers=operator).status_code == 403
     invalid = client.put(
         photo_url, files={"photo": ("fake.png", b"not an image", "image/png")},
-        data=fields, headers=security,
+        headers=security,
     )
     assert invalid.status_code == 422
     class AcceptFace:
@@ -244,7 +243,7 @@ def test_sensitive_settings_require_role_and_never_echo_action(api, monkeypatch)
             assert image
 
     monkeypatch.setattr("app.admin_api.FaceAnalyzer", AcceptFace)
-    accepted = client.put(photo_url, files=form, data=fields, headers=security)
+    accepted = client.put(photo_url, files=form, headers=security)
     assert accepted.status_code == 200
     assert accepted.json()["reference_status"] == "enrolled"
     general_profile = client.get(f"/v1/admin/users/{user_id}", headers=operator).json()

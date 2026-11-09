@@ -17,7 +17,6 @@ CREATE TABLE IF NOT EXISTS face_references (
     user_id UUID PRIMARY KEY REFERENCES user_profiles(id),
     photo BYTEA NOT NULL,
     content_type TEXT NOT NULL CHECK (content_type IN ('image/jpeg', 'image/png')),
-    consent_record_ref TEXT NOT NULL,
     updated_by UUID NOT NULL REFERENCES admin_accounts(id),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );

@@ -205,7 +205,7 @@ class AdminStore(PostgresStore):
 
     def set_face_reference(
         self, admin: AdminPrincipal, user_id: UUID,
-        photo: bytes, content_type: str, consent_record_ref: str,
+        photo: bytes, content_type: str,
     ) -> FaceReferenceReceipt:
         _require_security_admin(admin)
         with self._connect() as conn:
@@ -214,14 +214,13 @@ class AdminStore(PostgresStore):
             conn.execute(
                 """
                 INSERT INTO face_references
-                  (user_id, photo, content_type, consent_record_ref, updated_by)
-                VALUES (%s, %s, %s, %s, %s)
+                  (user_id, photo, content_type, updated_by)
+                VALUES (%s, %s, %s, %s)
                 ON CONFLICT (user_id) DO UPDATE
                   SET photo = EXCLUDED.photo, content_type = EXCLUDED.content_type,
-                      consent_record_ref = EXCLUDED.consent_record_ref,
                       updated_by = EXCLUDED.updated_by, updated_at = now()
                 """,
-                (user_id, photo, content_type, consent_record_ref, admin.id),
+                (user_id, photo, content_type, admin.id),
             )
             _event(conn, admin, "face_reference_updated", "user", str(user_id))
         return FaceReferenceReceipt(user_id=str(user_id))

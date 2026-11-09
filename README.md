@@ -40,6 +40,7 @@ psql "$BACKEND_DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/002_admin.sql
 psql "$BACKEND_DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/003_enrollment_and_reference.sql
 psql "$BACKEND_DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/004_evidence.sql
 psql "$BACKEND_DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/005_claimed_subject.sql
+psql "$BACKEND_DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/006_remove_face_consent_reference.sql
 .venv/bin/python scripts/provision_demo.py
 .venv/bin/python scripts/provision_admin.py --client-id demo-portal --email admin@example.test --role security_admin
 .venv/bin/python -m uvicorn app.main:app --reload

@@ -135,7 +135,7 @@ def test_evidence_uses_scanning_employees_reference_for_another_profile(api, mon
             (uuid4(), subject_id, token_hash(subject_token)),
         )
         conn.execute(
-            "INSERT INTO face_references (user_id, photo, content_type, consent_record_ref, updated_by) VALUES (%s, %s, 'image/png', 'test-consent', %s)",
+            "INSERT INTO face_references (user_id, photo, content_type, updated_by) VALUES (%s, %s, 'image/png', %s)",
             (subject_id, b"subject-reference", admin_id),
         )
         conn.execute(

@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Query, Response, UploadFile
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.admin_schemas import (
@@ -106,7 +106,6 @@ def update_user(
 async def set_face_reference(
     user_id: UUID,
     photo: Annotated[UploadFile, File()],
-    consent_record_ref: Annotated[str, Form(min_length=1, max_length=128)],
     admin: Annotated[AdminPrincipal, Depends(current_admin)],
     store: Annotated[AdminStore, Depends(get_admin_store)],
 ) -> FaceReferenceReceipt:
@@ -120,7 +119,7 @@ async def set_face_reference(
         raise ApiError(413, "photo_too_large", "Photo too large", "Maximum photo size is 5 MiB.")
     validate_reference_photo(image, content_type)
     FaceAnalyzer().require_reference_face(image)
-    return store.set_face_reference(admin, user_id, image, content_type, consent_record_ref)
+    return store.set_face_reference(admin, user_id, image, content_type)
 
 
 @router.put("/users/{user_id}/duress-action", status_code=204)

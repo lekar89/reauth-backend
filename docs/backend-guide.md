@@ -65,6 +65,7 @@ psql "$BACKEND_DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/002_admin.sql
 psql "$BACKEND_DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/003_enrollment_and_reference.sql
 psql "$BACKEND_DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/004_evidence.sql
 psql "$BACKEND_DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/005_claimed_subject.sql
+psql "$BACKEND_DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/006_remove_face_consent_reference.sql
 .venv/bin/python scripts/provision_demo.py
 .venv/bin/python scripts/provision_admin.py --client-id demo-portal --email admin@example.test --role security_admin
 .venv/bin/python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
@@ -94,7 +95,7 @@ psql "$BACKEND_DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/005_claimed_subjec
 | `admin_accounts`, `admin_sessions` | Адміністратори, ролі, хеші паролів і короткочасні сесії. |
 | `admin_events` | Події адміністративних дій та доступу до деталей за роллю. Публічного маршруту читання цієї таблиці зараз немає. |
 | `device_enrollments` | Одноразові коди прив’язки, хеш коду, строк і час використання. |
-| `face_references` | Еталонне фото як `BYTEA`, MIME-тип, посилання на запис згоди й час оновлення. |
+| `face_references` | Еталонне фото як `BYTEA`, MIME-тип і час оновлення. |
 | `duress_actions` | Одна прихована дія для профілю, автор і час зміни. |
 | `verification_photos` | Два приватні кадри кожної спроби, MIME-тип, час зйомки й строк зберігання. |
 
@@ -114,7 +115,7 @@ psql "$BACKEND_DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/005_claimed_subjec
 | `GET /v1/admin/users` | `q`, `limit`, `cursor` → сторінка профілів | Працює |
 | `GET /v1/admin/users/{user_id}` | UUID → профіль без фото та дії | Працює |
 | `PATCH /v1/admin/users/{user_id}` | `display_name` та/або `status` → змінений профіль | Працює |
-| `PUT /v1/admin/users/{user_id}/face-reference` | `multipart`: `photo`, `consent_record_ref` → `reference_status=enrolled` | Працює |
+| `PUT /v1/admin/users/{user_id}/face-reference` | `multipart`: `photo` → `reference_status=enrolled` | Працює |
 | `PUT /v1/admin/users/{user_id}/duress-action` | `action` → `204` | Працює |
 | `POST /v1/admin/users/{user_id}/device-enrollments` | UUID → одноразовий код і строк, `201` | Працює |
 | `GET /v1/admin/users/{user_id}/devices` | UUID → список пристроїв | Працює |
@@ -141,7 +142,6 @@ Authorization: Bearer <security-admin-token>
 Content-Type: multipart/form-data
 
 photo=<JPEG-or-PNG-file>
-consent_record_ref=consent-demo-001
 ```
 
 Бекенд приймає JPEG/PNG до **5 МіБ**, перевіряє цілісність файлу, мінімум **240 × 240** пікселів, максимум **20 млн** пікселів і рівно одне достатньо велике виявлене обличчя. `reference_status=enrolled` означає, що файл пройшов ці технічні перевірки; належність фото конкретній людині встановлює адміністратор під час реєстрації.
@@ -228,7 +228,7 @@ Authorization: Bearer <corporate-token>
 X-Session-Ref: opaque-server-session-42
 ```
 
-`202` повертає стан `created`, `claimed` або `processing` та `retry_after_seconds`. Завершений `200` містить `client_id`, `subject_user_id` власника телефона, `session_ref`, `identity`, `liveness`, `liveness_basis`, `duress_signal`, `completed_at`. Поле `expected_user_id` є `null`, якщо корпоративний сервер не обмежував QR конкретною особою. Корпоративний сервер звіряє контекст із власною активною сесією й сам перевіряє, чи має `subject_user_id` право на обраний ресурс.
+`202` повертає стан `created`, `claimed` або `processing` та `retry_after_seconds`. Завершений `200` містить `client_id`, `subject_user_id` власника телефона, `session_ref`, `identity`, `liveness`, `liveness_basis`, `duress_signal`, `completed_at`. Поле `expected_user_id` є `null`, якщо корпоративний сервер не обмежував QR конкретною особою. Корпоративний сервер звіряє контекст із власною активною сесією та застосовує власну політику доступу; демонстраційний портал після успішної перевірки відкриває всі вигадані профілі.
 
 Приклад результату після успішного фотоаналізу:
 
@@ -298,7 +298,7 @@ stateDiagram-v2
 - Наявні строки жорстко задані в `app/store.py`: **2 хвилини** для сканування QR і **5 хвилин** загалом від створення запиту. Їх конфігурація через середовище поки не реалізована.
 - Звіт живості приймається тільки від того пристрою, який забрав QR, і лише для його `attempt_id`. Повтор із тим самим ключем та даними повертає ту саму квитанцію; інші дані під тим самим ключем дають `409`.
 - `completed` означає завершену обробку, а не успішне підтвердження особи. Наявний негативний результат має `identity=inconclusive` і `duress_signal=not_assessed`.
-- Після `liveness=passed` запит залишається в `claimed` до надсилання `evidence`; без нього позитивного завершення немає. Створення QR перевіряє активний профіль, але не вимагає еталону та дії наперед. За їхньої відсутності результат буде `inconclusive` або `not_assessed` і демосайт не відкриє справжній профіль.
+- Після `liveness=passed` запит залишається в `claimed` до надсилання `evidence`; без нього позитивного завершення немає. Створення QR перевіряє активний профіль, але не вимагає еталону та дії наперед. Без еталону `identity=inconclusive` і демосайт не відкриє профілі. Якщо особу підтверджено, але дію не вдалося оцінити, демосайт відкриває справжні профілі; підміну значень вмикає лише `duress_signal=detected`.
 - Результат після завершення не змінюється. Читання його тим самим корпоративним клієнтом і сесією можна повторювати.
 - `duress_signal=not_detected` означає лише невиявлення заданої дії; це не доказ добровільності. Якщо `identity!=match` або `liveness!=passed`, сигнал є `not_assessed`.
 
