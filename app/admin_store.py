@@ -11,6 +11,7 @@ from app.admin_schemas import (
     AdminVerificationDetail,
     Device,
     DeviceEnrollmentTicket,
+    DuressActionDetail,
     FaceReferenceReceipt,
     MobileEnrollment,
     MobileEnrollmentReceipt,
@@ -241,6 +242,23 @@ class AdminStore(PostgresStore):
                 (user_id, action, admin.id),
             )
             _event(conn, admin, "duress_action_updated", "user", str(user_id))
+
+    def get_duress_action(self, admin: AdminPrincipal, user_id: UUID) -> DuressActionDetail:
+        _require_security_admin(admin)
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT d.action
+                FROM user_profiles AS u
+                LEFT JOIN duress_actions AS d ON d.user_id = u.id
+                WHERE u.id = %s AND u.client_id = %s
+                """,
+                (user_id, admin.client_id),
+            ).fetchone()
+            if row is None:
+                raise ApiError(404, "user_not_found", "Not found", "User is unavailable.")
+            _event(conn, admin, "duress_action_viewed", "user", str(user_id))
+        return DuressActionDetail(action=row["action"])
 
     def issue_enrollment(
         self, admin: AdminPrincipal, user_id: UUID

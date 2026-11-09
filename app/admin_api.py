@@ -9,7 +9,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.admin_schemas import (
     AdminLogin, AdminSession, AdminVerificationDetail, Device,
-    DeviceEnrollmentTicket, DuressActionInput, FaceReferenceReceipt,
+    DeviceEnrollmentTicket, DuressActionDetail, DuressActionInput, FaceReferenceReceipt,
     MobileEnrollment, MobileEnrollmentReceipt,
     UserCreate, UserPage, UserProfile, UserUpdate, VerificationPage,
 )
@@ -130,6 +130,15 @@ def set_duress_action(
 ) -> Response:
     store.set_duress_action(admin, user_id, data.action)
     return Response(status_code=204)
+
+
+@router.get("/users/{user_id}/duress-action", response_model=DuressActionDetail)
+def get_duress_action(
+    user_id: UUID,
+    admin: Annotated[AdminPrincipal, Depends(current_admin)],
+    store: Annotated[AdminStore, Depends(get_admin_store)],
+) -> DuressActionDetail:
+    return store.get_duress_action(admin, user_id)
 
 
 @router.post(

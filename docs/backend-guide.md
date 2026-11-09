@@ -117,6 +117,7 @@ psql "$BACKEND_DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/006_remove_face_co
 | `PATCH /v1/admin/users/{user_id}` | `display_name` та/або `status` → змінений профіль | Працює |
 | `PUT /v1/admin/users/{user_id}/face-reference` | `multipart`: `photo` → `reference_status=enrolled` | Працює |
 | `PUT /v1/admin/users/{user_id}/duress-action` | `action` → `204` | Працює |
+| `GET /v1/admin/users/{user_id}/duress-action` | Для `security_admin`: поточна `action` або `null`; читання аудіюється | Працює |
 | `POST /v1/admin/users/{user_id}/device-enrollments` | UUID → одноразовий код і строк, `201` | Працює |
 | `GET /v1/admin/users/{user_id}/devices` | UUID → список пристроїв | Працює |
 | `DELETE /v1/admin/users/{user_id}/devices/{device_id}` | UUID пристрою → `204` | Працює |

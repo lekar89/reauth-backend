@@ -82,6 +82,10 @@ class DuressActionInput(StrictModel):
     action: Literal["smile", "left_eye_closed", "right_eye_closed"]
 
 
+class DuressActionDetail(StrictModel):
+    action: Literal["smile", "left_eye_closed", "right_eye_closed"] | None
+
+
 class VerificationSummary(StrictModel):
     verification_id: str
     user_id: str | None

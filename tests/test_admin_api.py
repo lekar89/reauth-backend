@@ -218,15 +218,26 @@ def test_device_enrollment_is_one_use_and_scoped_to_profile(api):
 
 
 def test_sensitive_settings_require_role_and_never_echo_action(api, monkeypatch):
-    client, url, user_id, _, _ = api
+    client, url, user_id, other_user_id, _ = api
     operator = admin_headers(client, "operator@example.test")
     security = admin_headers(client, "security@example.test")
     action_url = f"/v1/admin/users/{user_id}/duress-action"
 
+    assert client.get(action_url, headers=operator).status_code == 403
+    missing_action = client.get(action_url, headers=security)
+    assert missing_action.status_code == 200
+    assert missing_action.json() == {"action": None}
+    assert missing_action.headers["Cache-Control"] == "no-store"
+    assert client.get(
+        f"/v1/admin/users/{other_user_id}/duress-action", headers=security
+    ).status_code == 404
     assert client.put(action_url, json={"action": "smile"}, headers=operator).status_code == 403
     saved = client.put(action_url, json={"action": "left_eye_closed"}, headers=security)
     assert saved.status_code == 204
     assert saved.content == b""
+    current_action = client.get(action_url, headers=security)
+    assert current_action.status_code == 200
+    assert current_action.json() == {"action": "left_eye_closed"}
 
     image = BytesIO()
     Image.new("RGB", (300, 300), "white").save(image, format="PNG")
@@ -255,4 +266,5 @@ def test_sensitive_settings_require_role_and_never_echo_action(api, monkeypatch)
             "SELECT action FROM admin_events WHERE client_id = 'alpha' ORDER BY created_at"
         ).fetchall()
     assert ("duress_action_updated",) in events
+    assert ("duress_action_viewed",) in events
     assert ("face_reference_updated",) in events
