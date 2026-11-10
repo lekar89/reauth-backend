@@ -1,6 +1,6 @@
 # Бекенд дипломного прототипу
 
-Окремий Git-репозиторій сервісу. Код розділено за ролями: `app/main.py` і `app/admin_api.py` — HTTP-маршрути; `app/schemas.py` та `app/admin_schemas.py` — форми даних; `app/store.py`, `app/admin_store.py`, `app/evidence_store.py` — транзакції PostgreSQL; `app/biometrics.py` — зіставлення облич і аналіз міміки; `app/errors.py` — однаковий формат помилок. Після запуску повний контракт доступний на `/docs` і `/openapi.json`.
+. Код розділено за ролями: `app/main.py` і `app/admin_api.py` — HTTP-маршрути; `app/schemas.py` та `app/admin_schemas.py` — форми даних; `app/store.py`, `app/admin_store.py`, `app/evidence_store.py` — транзакції PostgreSQL; `app/biometrics.py` — зіставлення облич і аналіз міміки; `app/errors.py` — однаковий формат помилок. Після запуску повний контракт доступний на `/docs` і `/openapi.json`.
 
 **Повний опис бекенду:** [`docs/backend-guide.md`](docs/backend-guide.md) — запуск, схема даних, усі запити, життєвий цикл перевірки, безпека, тести й біометричний аналіз.
 
