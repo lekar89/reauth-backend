@@ -40,13 +40,28 @@ class EvidenceStore(PostgresStore):
         payload_hash = _submission_hash(
             face_photo, face_type, face_time, action_photo, action_type, action_time
         )
-        reference, action, should_process = self._begin(
-            device, attempt_id, key, payload_hash,
-            face_photo, face_type, face_time, action_photo, action_type, action_time,
-        )
-        if should_process:
-            decision = FaceAnalyzer().analyze(reference, face_photo, action_photo, action)
-            self._finish(device, attempt_id, key, decision.identity.value, decision.duress_signal.value)
+        # Keep one analyzer per attempt without blocking reads of the processing state.
+        # A closed connection releases the lock, so the same submission can recover.
+        with self._connect() as guard:
+            owner = guard.execute(
+                """SELECT pg_try_advisory_xact_lock(
+                           hashtextextended('reauth:evidence:' || attempt_id::text, 0)
+                       ) AS locked
+                   FROM verification_requests
+                   WHERE attempt_id = %s AND claimed_device_id = %s AND user_id = %s""",
+                (attempt_id, device.id, device.user_id),
+            ).fetchone()
+            if owner is None:
+                raise ApiError(404, "attempt_not_found", "Not found", "Attempt is unavailable.")
+            if not owner["locked"]:
+                raise ApiError(409, "evidence_processing", "Conflict", "Evidence is being processed. Retry shortly.")
+            reference, action, should_process = self._begin(
+                device, attempt_id, key, payload_hash,
+                face_photo, face_type, face_time, action_photo, action_type, action_time,
+            )
+            if should_process:
+                decision = FaceAnalyzer().analyze(reference, face_photo, action_photo, action)
+                self._finish(device, attempt_id, key, decision.identity.value, decision.duress_signal.value)
         return EvidenceReceipt(attempt_id=str(attempt_id))
 
     def _begin(
@@ -62,16 +77,21 @@ class EvidenceStore(PostgresStore):
             ).fetchone()
             if row is None or row["claimed_device_id"] != device.id or row["user_id"] != device.user_id:
                 raise ApiError(404, "attempt_not_found", "Not found", "Attempt is unavailable.")
-            if row["evidence_key"] == key:
+            same_key = row["evidence_key"] == key
+            if same_key:
                 if row["evidence_payload_hash"] != payload_hash:
                     raise ApiError(409, "idempotency_conflict", "Conflict", "This key was used with different data.")
                 if row["state"] == "completed":
                     return None, None, False
+            if now >= row["attempt_expires_at"] or row["state"] == "expired":
+                if row["state"] in ("claimed", "processing"):
+                    conn.execute("UPDATE verification_requests SET state = 'expired' WHERE id = %s", (row["id"],))
+                    conn.commit()
+                raise ApiError(410, "request_expired", "Request expired", "The verification window has ended.")
+            if same_key:
                 if row["state"] != "processing":
                     raise ApiError(409, "invalid_attempt_state", "Conflict", "Attempt cannot accept evidence.")
             else:
-                if now >= row["attempt_expires_at"] or row["state"] == "expired":
-                    raise ApiError(410, "request_expired", "Request expired", "The verification window has ended.")
                 if row["state"] != "claimed" or row["liveness_status"] != Liveness.PASSED.value:
                     raise ApiError(409, "invalid_attempt_state", "Conflict", "Passed liveness is required first.")
                 if row["evidence_key"] is not None:
