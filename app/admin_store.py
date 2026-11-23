@@ -19,6 +19,7 @@ from app.admin_schemas import (
     UserPage,
     UserProfile,
     UserUpdate,
+    VerificationAuditEvent,
     VerificationPage,
 )
 from app.errors import ApiError
@@ -432,8 +433,17 @@ class AdminStore(PostgresStore):
             if row is None:
                 raise ApiError(404, "request_not_found", "Not found", "Verification is unavailable.")
             result = row["result"] or {}
+            audit_events = None
             if admin.role == "security_admin":
                 _event(conn, admin, "verification_detail_read", "verification", str(verification_id))
+                events = conn.execute(
+                    """SELECT id::text AS event_id, action, created_at
+                       FROM admin_events
+                       WHERE client_id = %s AND target_type = 'verification' AND target_id = %s
+                       ORDER BY created_at DESC, id DESC LIMIT 25""",
+                    (admin.client_id, str(verification_id)),
+                ).fetchall()
+                audit_events = [VerificationAuditEvent(**event) for event in events]
         return AdminVerificationDetail(
             verification_id=str(row["id"]), user_id=str(row["user_id"]) if row["user_id"] else None,
             state=row["state"], created_at=row["created_at"],
@@ -441,6 +451,7 @@ class AdminStore(PostgresStore):
             identity=result.get("identity"), liveness=result.get("liveness"),
             liveness_basis=result.get("liveness_basis"),
             duress_signal=result.get("duress_signal") if admin.role == "security_admin" else None,
+            audit_events=audit_events,
         )
 
     def get_verification_photo(

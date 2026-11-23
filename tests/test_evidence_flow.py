@@ -203,6 +203,11 @@ def test_evidence_is_idempotent_private_and_completes_result(api, monkeypatch):
     assert photo_response.status_code == 200
     assert photo_response.content == _photo()
     assert photo_response.headers["cache-control"] == "no-store"
+    audit = client.get(f"/v1/admin/verifications/{verification_id}", headers=security)
+    assert audit.status_code == 200, audit.text
+    assert {event["action"] for event in audit.json()["audit_events"]} == {
+        "verification_detail_read", "verification_photo_read",
+    }
     with psycopg.connect(database_url) as conn:
         assert conn.execute(
             "SELECT count(*) FROM verification_photos WHERE verification_id = %s",

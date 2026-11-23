@@ -170,8 +170,12 @@ def test_history_hides_signal_from_operator_and_other_tenant(api):
     normal_detail = client.get(url, headers=operator)
     assert normal_detail.status_code == 200
     assert "duress_signal" not in normal_detail.json()
+    assert "audit_events" not in normal_detail.json()
     privileged = client.get(url, headers=security)
     assert privileged.json()["duress_signal"] == "detected"
+    events = privileged.json()["audit_events"]
+    assert [event["action"] for event in events] == ["verification_detail_read"]
+    assert set(events[0]) == {"event_id", "action", "created_at"}
     assert client.get(url, headers=other).status_code == 404
     assert client.get("/v1/admin/verifications", headers=other).json()["items"] == []
 

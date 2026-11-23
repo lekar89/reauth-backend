@@ -99,8 +99,15 @@ class VerificationPage(StrictModel):
     next_cursor: str | None = None
 
 
+class VerificationAuditEvent(StrictModel):
+    event_id: str
+    action: str
+    created_at: datetime
+
+
 class AdminVerificationDetail(VerificationSummary):
     identity: str | None = None
     liveness: str | None = None
     liveness_basis: str | None = None
     duress_signal: str | None = None
+    audit_events: list[VerificationAuditEvent] | None = None
